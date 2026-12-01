@@ -1250,9 +1250,9 @@ home or away, then shows in the feed. Response: `{ "schoolId": 3, "following": t
 
 ## Notifications
 
-The in-app inbox (the bell), for learners and coaches. All need `Authorization: Bearer <accessToken>`. There is no push to
-phones: poll `GET /api/me/notifications/unread-count` for the badge (for example when the app opens or comes back
-to the foreground, and every minute or two while it is open).
+The in-app inbox (the bell), for learners and coaches. All need `Authorization: Bearer <accessToken>`. Every
+notification is also **pushed** to the person's registered phones (see "Push notifications" below). Still poll
+`GET /api/me/notifications/unread-count` for the badge when the app opens or comes back to the foreground.
 
 ### What creates a notification
 
@@ -1340,6 +1340,39 @@ Show learners `matchResults`, `fixtureChanges`, `teamMembership`, `lineupSelecti
 coaches `fixtureChanges`, `matchInvitations` and `goalConfirmations`. `PUT` takes any of the seven as `true` or `false`; only those sent change. Response: the same as `GET`.
 `400 NOTHING_TO_UPDATE` with none of them; `400 VALIDATION_ERROR` for anything but `true`/`false`.
 Turning a setting off stops new notifications of that kind; ones already in the inbox stay.
+
+### Push notifications
+
+Every inbox notification is also sent to the person's phones through Firebase Cloud Messaging, with the same title
+and body. The settings above control both. Needs migration `021_push_devices.sql` and `FIREBASE_SERVICE_ACCOUNT` on
+the server; without that variable nothing is pushed and the inbox works as before.
+
+#### PUT /api/me/notifications/devices
+
+```json
+{ "token": "<the phone's Firebase Installation ID>", "platform": "android" }
+```
+
+Registers this phone. `token` is the Firebase Installation ID (FID) that FCM's `register()` reports through
+`onRegistered` (firebase_messaging 17 and later); pushes are sent to it as `fid`. Call this after every sign-in and
+whenever `onRegistered` gives a new one. `platform` is
+`android` or `ios`. A token already registered to someone else (another person signed in on the same phone) moves
+to the signed-in person. `200 { "device": { "platform": "android", "registeredAt": "...", "updatedAt": "..." } }`.
+`400 VALIDATION_ERROR` without a token or with another platform.
+
+#### DELETE /api/me/notifications/devices/:token
+
+Stops pushes to this phone. Call it **before** signing out (it needs the login). Only removes the caller's own
+token, and answers `204` either way. Tokens Firebase reports as dead are removed by the server.
+
+#### What a push contains
+
+- `notification`: `title` and `body`, exactly as in the inbox.
+- `data` (all values are strings): `type` (e.g. `fixture_scheduled`), `notificationId`, and the notification's own
+  `data` keys, e.g. `fixtureId`, `matchInvitationId`, `goalId`, `teamId`. Use them to open the right screen when the
+  push is tapped, and mark `notificationId` read.
+- Android: channel `sportstures_alerts`, high priority (create that channel in the app).
+- iOS: default sound, and `badge` set to the person's unread count.
 
 ## Match lineups
 

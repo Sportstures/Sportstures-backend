@@ -47,3 +47,13 @@ services:
       # The website address, used in coach invitation emails and links.
       - key: WEBSITE_URL
         sync: false
+      # Profile photos and team logos (Cloudinary). Without these, uploads answer 503.
+      - key: CLOUDINARY_CLOUD_NAME
+        sync: false
+      - key: CLOUDINARY_API_KEY
+        sync: false
+      - key: CLOUDINARY_API_SECRET
+        sync: false
+      # Push notifications: the Firebase service account key (JSON on one line, or base64).
+      - key: FIREBASE_SERVICE_ACCOUNT
+        sync: false
