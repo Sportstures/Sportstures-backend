@@ -268,10 +268,14 @@ router.patch(
           throw err;
         }
       }
+      const updated = mapMember(await loadMember(team.id, req.params.userId));
       if (req.body.status === 'active' && member.status !== 'active') {
         await notify.membership('join_approved', team.id, req.params.userId);
+      } else if (member.status === 'active') {
+        const was = mapMember(member);
+        await notify.playerUpdated(team.id, req.params.userId, was, updated);
       }
-      res.json({ member: mapMember(await loadMember(team.id, req.params.userId)) });
+      res.json({ member: updated });
     } catch (err) {
       next(err);
     }

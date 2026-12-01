@@ -18,11 +18,17 @@ async function followedSchoolIds(user) {
   return new Set(rows.map((r) => r.school_id));
 }
 
-// The feed: a fixture (with FIXTURE_FROM's hmt/amt team aliases) involving a favourite team or a followed
-// school, or in a favourite sport. With nothing picked at all, every fixture. Every ? is the user's id.
+// The feed: a fixture (with FIXTURE_FROM's hmt/amt team aliases) involving the person's own school or a
+// team they play for, a favourite team or a followed school, or in a favourite sport. With no favourites
+// picked at all, every fixture. Their own school and teams are always in it, whatever else they pick.
+// Every ? is the user's id.
 const FEED_CONDITION = `((NOT EXISTS (SELECT 1 FROM user_favorite_teams WHERE user_id = ?)
       AND NOT EXISTS (SELECT 1 FROM user_followed_schools WHERE user_id = ?)
       AND NOT EXISTS (SELECT 1 FROM user_favorite_sports WHERE user_id = ?))
+    OR hmt.school_id IN (SELECT school_id FROM learner_profiles WHERE user_id = ? AND school_id IS NOT NULL)
+    OR amt.school_id IN (SELECT school_id FROM learner_profiles WHERE user_id = ? AND school_id IS NOT NULL)
+    OR f.home_team_id IN (SELECT team_id FROM team_members WHERE user_id = ? AND status = 'active')
+    OR f.away_team_id IN (SELECT team_id FROM team_members WHERE user_id = ? AND status = 'active')
     OR f.home_team_id IN (SELECT team_id FROM user_favorite_teams WHERE user_id = ?)
     OR f.away_team_id IN (SELECT team_id FROM user_favorite_teams WHERE user_id = ?)
     OR hmt.school_id IN (SELECT school_id FROM user_followed_schools WHERE user_id = ?)

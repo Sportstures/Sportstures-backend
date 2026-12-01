@@ -190,8 +190,15 @@ router.delete(
     try {
       const f = await manageableFixture(req, res, 'withdraw');
       if (!f) return;
+      const named = await pool.query(
+        `SELECT p.user_id FROM fixture_lineup_players p
+           JOIN fixture_lineups l ON l.id = p.lineup_id
+          WHERE l.fixture_id = $1 AND l.team_id = $2`,
+        [f.id, req.params.teamId]
+      );
       const del = await pool.query('DELETE FROM fixture_lineups WHERE fixture_id = $1 AND team_id = $2', [f.id, req.params.teamId]);
       if (!del.rowCount) return res.status(404).json(errorBody('LINEUP_NOT_FOUND', 'No lineup has been submitted'));
+      await notify.lineupWithdrawn(f.id, req.params.teamId, named.rows.map((r) => r.user_id));
       res.status(204).end();
     } catch (err) {
       next(err);
