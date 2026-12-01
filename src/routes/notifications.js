@@ -71,6 +71,46 @@ router.put(
   }
 );
 
+// ------------------------------------------------------------------ phones (push notifications)
+
+// PUT /api/me/notifications/devices  { "token": "<FCM token>", "platform": "android" | "ios" }
+// Registers this phone for push notifications. Call after every sign-in and whenever Firebase gives the
+// app a new token. A token already registered to someone else moves to the signed-in person.
+router.put(
+  '/devices',
+  [
+    body('token').isString().withMessage('token is required').bail()
+      .trim().isLength({ min: 1, max: 4096 }).withMessage('token must be 1 to 4096 characters'),
+    body('platform').isIn(['android', 'ios']).withMessage('platform must be android or ios'),
+  ],
+  validate,
+  async (req, res, next) => {
+    try {
+      const { rows: [row] } = await pool.query(
+        `INSERT INTO push_devices (user_id, token, platform) VALUES ($1, $2, $3)
+         ON CONFLICT (token) DO UPDATE
+           SET user_id = EXCLUDED.user_id, platform = EXCLUDED.platform, updated_at = CURRENT_TIMESTAMP
+         RETURNING platform, created_at, updated_at`,
+        [req.user.id, req.body.token, req.body.platform]
+      );
+      res.json({ device: { platform: row.platform, registeredAt: row.created_at, updatedAt: row.updated_at } });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+// DELETE /api/me/notifications/devices/:token  Stops pushes to this phone (call before signing out).
+// Only removes the signed-in person's own token. 204 either way, so signing out never fails on it.
+router.delete('/devices/:token', async (req, res, next) => {
+  try {
+    await pool.query('DELETE FROM push_devices WHERE token = $1 AND user_id = $2', [req.params.token, req.user.id]);
+    res.status(204).end();
+  } catch (err) {
+    next(err);
+  }
+});
+
 // ------------------------------------------------------------------ the inbox
 
 // GET /api/me/notifications?unread=true&limit=&offset=  Newest first.
