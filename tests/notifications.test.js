@@ -95,7 +95,8 @@ test('a new fixture reaches players, team fans and school followers, not others'
   assert.deepEqual(n.data, { fixtureId: fx.id, homeTeamId: teamA.id, awayTeamId: teamB.id, competitionId: null });
 
   assert.ok(!(await types(stranger)).includes('fixture_scheduled'), 'followers only');
-  assert.equal((await inbox({ token: coachA.token })).total, 0, 'coaches get none');
+  // The coach who scheduled it isn't told (they do get join requests, from the test above).
+  assert.ok(!(await types({ token: coachA.token })).includes('fixture_scheduled'), 'not the coach who scheduled it');
 });
 
 test('postponing, moving and cancelling a fixture are each announced once', async () => {

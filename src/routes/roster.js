@@ -79,6 +79,81 @@ const jerseyTaken = () => errorBody('JERSEY_TAKEN', 'Another player on this team
 
 // ------------------------------------------------------------------ the roster
 
+// Whole years between dateOfBirth and today.
+function ageOf(dateOfBirth) {
+  if (!dateOfBirth) return null;
+  const born = new Date(dateOfBirth);
+  const now = new Date();
+  let age = now.getFullYear() - born.getFullYear();
+  if (now.getMonth() < born.getMonth() || (now.getMonth() === born.getMonth() && now.getDate() < born.getDate())) age -= 1;
+  return age;
+}
+
+// GET /api/teams/:id/roster/:userId: a player's or join requester's profile, for the team's coach (or
+// an admin). Their contact details are shown so the coach can reach them about the team.
+router.get(
+  '/:id/roster/:userId',
+  authenticate,
+  [teamId, param('userId').isInt({ min: 1 }).withMessage('userId must be a number').toInt()],
+  validate,
+  async (req, res, next) => {
+    try {
+      const team = await teamOr404(req, res);
+      if (!team) return;
+      if (!isTeamManager(req.user, team)) {
+        return res.status(403).json(errorBody('FORBIDDEN', "Only the team's coach can see a player's profile"));
+      }
+      const { rows: [r] } = await pool.query(
+        `SELECT tm.status, tm.jersey_number, tm.position, tm.joined_at, tm.created_at,
+                u.id AS user_id, u.first_name, u.last_name, u.email, u.phone, u.gender, u.date_of_birth, u.avatar_url,
+                lp.grade, lp.class_name, lp.team_name AS declared_team, lp.jersey_number AS declared_jersey,
+                lp.level AS declared_level, sp.name AS declared_sport,
+                s.id AS school_id, s.name AS school_name, s.province AS school_province, s.town AS school_town
+           FROM team_members tm
+           JOIN users u ON u.id = tm.user_id
+           LEFT JOIN learner_profiles lp ON lp.user_id = u.id
+           LEFT JOIN sports sp ON sp.id = lp.sport_id
+           LEFT JOIN schools s ON s.id = lp.school_id
+          WHERE tm.team_id = $1 AND tm.user_id = $2`,
+        [team.id, req.params.userId]
+      );
+      if (!r) return res.status(404).json(errorBody('NOT_FOUND', 'That learner is not on this team and has not asked to join'));
+      res.json({
+        player: {
+          userId: r.user_id,
+          name: fullName(r.first_name, r.last_name),
+          firstName: r.first_name,
+          lastName: r.last_name,
+          avatarUrl: r.avatar_url || null,
+          email: r.email,
+          phone: r.phone || null,
+          gender: r.gender || null,
+          age: ageOf(r.date_of_birth),
+          school: r.school_id
+            ? { id: r.school_id, name: r.school_name, province: r.school_province || null, town: r.school_town || null }
+            : null,
+          grade: r.grade ?? null,
+          className: r.class_name ?? null,
+          status: r.status,
+          jerseyNumber: r.jersey_number,
+          position: r.position,
+          joinedAt: r.joined_at,
+          requestedAt: r.created_at,
+          // What they said at signup.
+          declared: {
+            sport: r.declared_sport || null,
+            teamName: r.declared_team || null,
+            jerseyNumber: r.declared_jersey ?? null,
+            level: r.declared_level || null,
+          },
+        },
+      });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
 // GET /api/teams/:id/roster?status=active|pending
 router.get(
   '/:id/roster',
@@ -335,6 +410,7 @@ router.post(
         "INSERT INTO team_members (team_id, user_id, status, jersey_number) VALUES ($1, $2, 'pending', $3)",
         [team.id, req.user.id, req.body.jerseyNumber ?? null]
       );
+      await notify.joinRequested(team.id, req.user.id);
       res.status(201).json({ member: mapMember(await loadMember(team.id, req.user.id)) });
     } catch (err) {
       next(err);
@@ -345,8 +421,12 @@ router.post(
 // DELETE /api/teams/:id/membership: leave a team, or cancel your own request.
 router.delete('/:id/membership', authenticate, [teamId], validate, async (req, res, next) => {
   try {
-    const removed = await pool.query('DELETE FROM team_members WHERE team_id = $1 AND user_id = $2', [req.params.id, req.user.id]);
+    const removed = await pool.query(
+      'DELETE FROM team_members WHERE team_id = $1 AND user_id = $2 RETURNING status', [req.params.id, req.user.id]
+    );
     if (!removed.rowCount) return res.status(404).json(errorBody('NOT_FOUND', 'You are not on this team'));
+    // A player leaving is news to the coach; a withdrawn request isn't.
+    if (removed.rows[0].status === 'active') await notify.playerLeft(req.params.id, req.user.id);
     res.json({ message: 'You have left the team' });
   } catch (err) {
     next(err);

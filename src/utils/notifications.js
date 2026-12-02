@@ -16,10 +16,13 @@ const CATEGORIES = {
     roles: ['learner', 'coach', 'admin'],
     types: ['fixture_scheduled', 'fixture_rescheduled', 'fixture_postponed', 'fixture_cancelled'],
   },
-  // Anything the coach changes about the team or a player's place on it.
+  // Anything the coach changes about the team or a player's place on it. Coaches get the other side:
+  // a learner asks to join their team, or leaves it.
   teamMembership: {
     column: 'team_membership',
-    types: ['join_approved', 'join_declined', 'squad_added', 'squad_removed', 'team_updated', 'player_updated'],
+    roles: ['learner', 'coach', 'admin'],
+    types: ['join_approved', 'join_declined', 'squad_added', 'squad_removed', 'team_updated', 'player_updated',
+      'join_requested', 'player_left'],
   },
   lineupSelection: { column: 'lineup_selection', types: ['lineup_selected', 'lineup_removed'] },
   // For learners following a match: it kicked off, a goal was confirmed, or a confirmed goal was removed.
@@ -234,6 +237,36 @@ const playerUpdated = safely(async (teamId, userId, before, after) => {
   }, [Number(userId)]);
 });
 
+// ------------------------------------------------------------------ join requests (for coaches)
+
+// The team's coach hears that a learner asked to join, or left. data.learnerId opens their profile.
+async function toTeamCoach(type, teamId, learnerId, message) {
+  const { rows: [row] } = await pool.query(
+    `SELECT t.id, t.name, t.coach_id, u.first_name, u.last_name, lp.grade, lp.class_name
+       FROM teams t
+       JOIN users u ON u.id = $2
+       LEFT JOIN learner_profiles lp ON lp.user_id = u.id
+      WHERE t.id = $1`,
+    [teamId, learnerId]
+  );
+  if (!row || !row.coach_id) return 0;
+  const name = [row.first_name, row.last_name].filter(Boolean).join(' ') || 'A learner';
+  const grade = [row.grade ? `Grade ${row.grade}` : null, row.class_name].filter(Boolean).join(' ');
+  return insert(type, {
+    ...message(name, row.name, grade),
+    data: { teamId: row.id, learnerId: Number(learnerId) },
+  }, [row.coach_id], [], Number(learnerId));
+}
+
+const joinRequested = safely((teamId, learnerId) => toTeamCoach('join_requested', teamId, learnerId,
+  (name, team, grade) => ({
+    title: `Join request: ${name}`,
+    body: [`Wants to join ${team}`, grade].filter(Boolean).join(' · '),
+  })));
+
+const playerLeft = safely((teamId, learnerId) => toTeamCoach('player_left', teamId, learnerId,
+  (name, team) => ({ title: `${name} left ${team}`, body: 'They left the team in the app.' })));
+
 // ------------------------------------------------------------------ lineups
 
 // players: [{ userId, role: 'starter'|'bench' }]. previous: the same for the lineup it replaced, so a
@@ -370,5 +403,5 @@ const goalRemoved = safely(async (goalObject, fixtureId, actorId) => {
 
 module.exports = {
   CATEGORIES, CATEGORY_OF, fixtureScheduled, fixtureChanged, matchResult, membership, lineupSelected, matchInvitation, goal,
-  matchStarted, goalScored, goalRemoved, teamUpdated, playerUpdated, lineupWithdrawn,
+  matchStarted, goalScored, goalRemoved, teamUpdated, playerUpdated, lineupWithdrawn, joinRequested, playerLeft,
 };
