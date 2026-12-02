@@ -1365,9 +1365,10 @@ Turning a setting off stops new notifications of that kind; ones already in the 
 
 ### Push notifications
 
-Every inbox notification is also sent to the person's phones through Firebase Cloud Messaging, with the same title
-and body. The settings above control both. Needs migration `021_push_devices.sql` and `FIREBASE_SERVICE_ACCOUNT` on
-the server; without that variable nothing is pushed and the inbox works as before.
+Every inbox notification is also sent to the person's phones and browsers through Firebase Cloud Messaging, with
+the same title and body. The settings above control both. Needs migrations `021_push_devices.sql` and
+`022_web_push.sql`, and `FIREBASE_SERVICE_ACCOUNT` on the server; without that variable nothing is pushed and the
+inbox works as before.
 
 #### PUT /api/me/notifications/devices
 
@@ -1378,7 +1379,11 @@ the server; without that variable nothing is pushed and the inbox works as befor
 Registers this phone. `token` is the Firebase Installation ID (FID) that FCM's `register()` reports through
 `onRegistered` (firebase_messaging 17 and later); pushes are sent to it as `fid`. Call this after every sign-in and
 whenever `onRegistered` gives a new one. `platform` is
-`android` or `ios`. A token already registered to someone else (another person signed in on the same phone) moves
+`android`, `ios` or `web`.
+
+**Browsers (`web`):** `token` is the FCM registration token from `getToken(vapidKey: ...)`; pushes are sent to it
+as `token`. Send it after sign-in and again from `onTokenRefresh`. The site needs `web/firebase-messaging-sw.js`
+and HTTPS (or `localhost`). A token already registered to someone else (another person signed in on the same phone) moves
 to the signed-in person. `200 { "device": { "platform": "android", "registeredAt": "...", "updatedAt": "..." } }`.
 `400 VALIDATION_ERROR` without a token or with another platform.
 
@@ -1395,6 +1400,8 @@ token, and answers `204` either way. Tokens Firebase reports as dead are removed
   push is tapped, and mark `notificationId` read.
 - Android: channel `sportstures_alerts`, high priority (create that channel in the app).
 - iOS: default sound, and `badge` set to the person's unread count.
+- Web: clicking it opens the website (`WEBSITE_URL`, only when it is HTTPS). In the open tab, `onMessage` gets it
+  instead and the app shows it itself.
 
 ## Match lineups
 

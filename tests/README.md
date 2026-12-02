@@ -35,7 +35,7 @@ the verification codes directly.
 | `my-school-feed.test.js` | A learner's feed always has their own school's matches, whatever favourites they picked |
 | `coach-join-alerts.test.js` | Coaches hear about join requests and players leaving; the coach's view of a learner's profile and who may see it |
 | `team-change-notifications.test.js` | Players hear about team edits, their jersey number or position, and being left out of a lineup or it being withdrawn |
-| `push-notifications.test.js` | Registering phones, pushing each notification to them, settings, shared phones, dead tokens |
+| `push-notifications.test.js` | Registering phones and browsers, pushing each notification to them, settings, shared phones, dead tokens |
 | `match-invitations.test.js` | Inviting another school's team to a match: accept creates the fixture, decline, withdraw, expiry, permissions, notifications |
 | `coach-dashboard.test.js` | The coach home summary: squad, record, next match, action items |
 | `migrations.test.js` | A fresh install works, migrations can be re-run, old users move to the roles table |

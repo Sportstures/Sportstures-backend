@@ -73,7 +73,7 @@ router.put(
 
 // ------------------------------------------------------------------ phones (push notifications)
 
-// PUT /api/me/notifications/devices  { "token": "<FCM token>", "platform": "android" | "ios" }
+// PUT /api/me/notifications/devices  { "token": "<FID or web FCM token>", "platform": "android" | "ios" | "web" }
 // Registers this phone for push notifications. Call after every sign-in and whenever Firebase gives the
 // app a new token. A token already registered to someone else moves to the signed-in person.
 router.put(
@@ -81,7 +81,7 @@ router.put(
   [
     body('token').isString().withMessage('token is required').bail()
       .trim().isLength({ min: 1, max: 4096 }).withMessage('token must be 1 to 4096 characters'),
-    body('platform').isIn(['android', 'ios']).withMessage('platform must be android or ios'),
+    body('platform').isIn(['android', 'ios', 'web']).withMessage('platform must be android, ios or web'),
   ],
   validate,
   async (req, res, next) => {
