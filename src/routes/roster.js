@@ -411,6 +411,10 @@ router.post(
         [team.id, req.user.id, req.body.jerseyNumber ?? null]
       );
       await notify.joinRequested(team.id, req.user.id);
+      await pool.query(
+        'INSERT INTO join_request_reminders (team_id, user_id) VALUES ($1, $2) ON CONFLICT DO NOTHING',
+        [team.id, req.user.id]
+      );
       res.status(201).json({ member: mapMember(await loadMember(team.id, req.user.id)) });
     } catch (err) {
       next(err);

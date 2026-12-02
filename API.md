@@ -1291,9 +1291,9 @@ postponed or cancelled one). Nobody is notified of something they did themselves
 | `team_updated` | `teamMembership` | The coach edits the team: name, sport, school, level, category, home ground, description, founding year, or logo. `body` lists what changed; nothing is sent when nothing changed | The team's active players |
 | `player_updated` | `teamMembership` | The coach changes their jersey number or position | That learner |
 | `join_requested` | `teamMembership` | A learner asks to join the team (`data.learnerId` opens their profile with `GET /api/teams/:id/roster/:userId`) | The team's coach |
-| `reminder_lineup` | `coachReminders` | Two days before kick-off, their team still has no lineup | That team's coach |
-| `reminder_result` | `coachReminders` | Four hours after kick-off, the result isn't in (matches from the last 3 days) | The home team's coach |
-| `reminder_report` | `coachReminders` | The result is in but no match report yet (matches from the last 3 days) | Both teams' coaches |
+| `reminder_lineup` | `coachReminders` | A match in the next 7 days and their team still has no lineup | That team's coach |
+| `reminder_result` | `coachReminders` | Four hours after kick-off, the result isn't in (any match still without one) | The home team's coach |
+| `reminder_report` | `coachReminders` | The result is in but no match report yet (matches from the last 30 days) | Both teams' coaches |
 | `player_left` | `teamMembership` | A player leaves the team in the app (not when a pending request is withdrawn) | The team's coach |
 | `lineup_selected` | `lineupSelection` | Named as a starter or on the bench (`data.role`). A resubmitted lineup only tells players who are new to it or moved between starting and the bench | That learner |
 | `lineup_removed` | `lineupSelection` | Left out of a resubmitted lineup, or the coach withdrew the whole lineup (title "Not in the lineup" or "Lineup withdrawn") | The learners who were named in it |
@@ -1608,8 +1608,10 @@ that was already accepted, cancel the fixture instead (`PATCH /api/fixtures/:id`
 
 ## Coach reminders (scheduled)
 
-Coaches are reminded, once each, about what their Home's "Needs attention" shows: a lineup to submit, a result to
-record, a match report to file (`reminder_*` notifications above, with pushes). Something outside the app runs the
+Coaches are reminded, once each, about everything their Home's "Needs attention" shows, by the same rules: a lineup
+to submit, a result to record, a match report to file (`reminder_*` notifications above, with pushes), and join
+requests they were never notified about (`join_requested`, e.g. ones made before those notifications existed). What's
+already outstanding is sent on the first run. Needs migration `024_join_request_reminders.sql` too. Something outside the app runs the
 check on a schedule: the GitHub Actions workflow `.github/workflows/coach-reminders.yml` (every 30 minutes), or
 Render's cron with `npm run reminders`. Needs migration `023_coach_reminders.sql`.
 
