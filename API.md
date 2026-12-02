@@ -1106,6 +1106,23 @@ Ordered by jersey number, then name. Response:
 `{ "team": { "id", "name" }, "status": "active", "count": 3, "roster": [ member, ... ] }`.
 `403 FORBIDDEN` for anyone else.
 
+
+### GET /api/teams/:id/roster/:userId
+
+One player's or join requester's profile, for the team's coach (or an admin); `403 FORBIDDEN` for anyone else,
+`404 NOT_FOUND` when that learner isn't on the team and hasn't asked to join. Contact details are included so the
+coach can reach them about the team; the date of birth is given as an age only.
+
+```json
+{ "player": { "userId": 31, "name": "Ada Obi", "firstName": "Ada", "lastName": "Obi", "avatarUrl": null,
+  "email": "ada@example.com", "phone": null, "gender": "female", "age": 15,
+  "school": { "id": 1, "name": "Alpha High", "province": "Gauteng", "town": null },
+  "grade": 10, "className": "10A", "status": "pending", "jerseyNumber": null, "position": null,
+  "joinedAt": null, "requestedAt": "...",
+  "declared": { "sport": "Football", "teamName": "U16 A", "jerseyNumber": 7, "level": "U16" } } }
+```
+
+`declared` is what the learner gave at signup.
 ### POST /api/teams/:id/join-requests (learners)
 
 A learner asks to join. Optional body: `{ "jerseyNumber": 7 }` (the number they would like).
@@ -1273,6 +1290,8 @@ postponed or cancelled one). Nobody is notified of something they did themselves
 | `squad_removed` | `teamMembership` | The coach removes them from a team | That learner |
 | `team_updated` | `teamMembership` | The coach edits the team: name, sport, school, level, category, home ground, description, founding year, or logo. `body` lists what changed; nothing is sent when nothing changed | The team's active players |
 | `player_updated` | `teamMembership` | The coach changes their jersey number or position | That learner |
+| `join_requested` | `teamMembership` | A learner asks to join the team (`data.learnerId` opens their profile with `GET /api/teams/:id/roster/:userId`) | The team's coach |
+| `player_left` | `teamMembership` | A player leaves the team in the app (not when a pending request is withdrawn) | The team's coach |
 | `lineup_selected` | `lineupSelection` | Named as a starter or on the bench (`data.role`). A resubmitted lineup only tells players who are new to it or moved between starting and the bench | That learner |
 | `lineup_removed` | `lineupSelection` | Left out of a resubmitted lineup, or the coach withdrew the whole lineup (title "Not in the lineup" or "Lineup withdrawn") | The learners who were named in it |
 | `match_started` | `liveMatches` | A coach starts the match (title "Kick-off: A v B") | The match's audience |
@@ -1340,7 +1359,7 @@ The toggles on the Notification settings screen. Everything is on until changed.
 ```
 
 Show learners `matchResults`, `fixtureChanges`, `teamMembership`, `lineupSelection` and `liveMatches`; show
-coaches `fixtureChanges`, `matchInvitations` and `goalConfirmations`. `PUT` takes any of the seven as `true` or `false`; only those sent change. Response: the same as `GET`.
+coaches `fixtureChanges`, `teamMembership` (join requests and players leaving), `matchInvitations` and `goalConfirmations`. `PUT` takes any of the seven as `true` or `false`; only those sent change. Response: the same as `GET`.
 `400 NOTHING_TO_UPDATE` with none of them; `400 VALIDATION_ERROR` for anything but `true`/`false`.
 Turning a setting off stops new notifications of that kind; ones already in the inbox stay.
 
