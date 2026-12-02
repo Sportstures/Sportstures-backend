@@ -39,6 +39,12 @@ const CATEGORIES = {
     roles: ['coach', 'admin'],
     types: ['goal_confirmation_needed', 'goal_disputed'],
   },
+  // For coaches: what their Home's "Needs attention" shows, sent on a schedule (utils/reminders.js).
+  coachReminders: {
+    column: 'coach_reminders',
+    roles: ['coach', 'admin'],
+    types: ['reminder_lineup', 'reminder_result', 'reminder_report'],
+  },
 };
 const CATEGORY_OF = Object.fromEntries(
   Object.entries(CATEGORIES).flatMap(([key, c]) => c.types.map((type) => [type, key]))
@@ -267,6 +273,33 @@ const joinRequested = safely((teamId, learnerId) => toTeamCoach('join_requested'
 const playerLeft = safely((teamId, learnerId) => toTeamCoach('player_left', teamId, learnerId,
   (name, team) => ({ title: `${name} left ${team}`, body: 'They left the team in the app.' })));
 
+// ------------------------------------------------------------------ reminders (for coaches)
+
+const REMINDERS = {
+  reminder_lineup: (f) => ({
+    title: `Pick your lineup: ${matchup(f)}`,
+    body: [`Kick-off ${when(f.matchDate)}`, f.venue].filter(Boolean).join(' · '),
+  }),
+  reminder_result: (f) => ({
+    title: `Record the result: ${matchup(f)}`,
+    body: `Played ${when(f.matchDate)}. The score isn't in yet.`,
+  }),
+  reminder_report: (f) => ({
+    title: `File the match report: ${matchup(f)}`,
+    body: f.score ? `Full time: ${f.homeTeam.name} ${f.score.home} - ${f.score.away} ${f.awayTeam.name}` : null,
+  }),
+};
+
+// One coach's reminder about one match. data.teamId is their side; data.fixtureId opens the match.
+const coachReminder = safely(async (type, fixtureId, teamId, coachUserId) => {
+  const f = await loadFixture(fixtureId);
+  if (!f) return 0;
+  return insert(type, {
+    ...REMINDERS[type](f),
+    data: { ...fixtureData(f), teamId: Number(teamId) },
+  }, [coachUserId]);
+});
+
 // ------------------------------------------------------------------ lineups
 
 // players: [{ userId, role: 'starter'|'bench' }]. previous: the same for the lineup it replaced, so a
@@ -403,5 +436,5 @@ const goalRemoved = safely(async (goalObject, fixtureId, actorId) => {
 
 module.exports = {
   CATEGORIES, CATEGORY_OF, fixtureScheduled, fixtureChanged, matchResult, membership, lineupSelected, matchInvitation, goal,
-  matchStarted, goalScored, goalRemoved, teamUpdated, playerUpdated, lineupWithdrawn, joinRequested, playerLeft,
+  matchStarted, goalScored, goalRemoved, teamUpdated, playerUpdated, lineupWithdrawn, joinRequested, playerLeft, coachReminder,
 };

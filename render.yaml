@@ -57,3 +57,6 @@ services:
       # Push notifications: the Firebase service account key (JSON on one line, or base64).
       - key: FIREBASE_SERVICE_ACCOUNT
         sync: false
+      # Coach reminders: the secret GitHub Actions sends to POST /api/internal/reminders.
+      - key: REMINDERS_SECRET
+        generateValue: true

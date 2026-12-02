@@ -33,6 +33,7 @@ the verification codes directly.
 | `live-match-notifications.test.js` | Learners hear about kick-off, goals once they count, and goals ruled out; not pending or disputed ones |
 | `live-scoring.test.js` | Starting a match, adding goals, the other coach confirming or disputing, full time, permissions |
 | `my-school-feed.test.js` | A learner's feed always has their own school's matches, whatever favourites they picked |
+| `coach-reminders.test.js` | Reminders to submit lineups, record results and file reports: who gets them, once each, the setting, the secret |
 | `coach-join-alerts.test.js` | Coaches hear about join requests and players leaving; the coach's view of a learner's profile and who may see it |
 | `team-change-notifications.test.js` | Players hear about team edits, their jersey number or position, and being left out of a lineup or it being withdrawn |
 | `push-notifications.test.js` | Registering phones and browsers, pushing each notification to them, settings, shared phones, dead tokens |
