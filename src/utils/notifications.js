@@ -4,7 +4,7 @@
 // Routes call the notify* functions after their change is saved. Those never throw: a failed
 // notification is logged and the request still succeeds.
 const pool = require('../../db/config');
-const { FIXTURE_SELECT, FIXTURE_FROM, mapFixture } = require('./serializers');
+const { FIXTURE_SELECT, FIXTURE_FROM, mapFixture, levelLabel } = require('./serializers');
 const { pushNotifications } = require('./push');
 
 // Each setting (a toggle in the app) and the notification types it covers.
@@ -16,11 +16,12 @@ const CATEGORIES = {
     roles: ['learner', 'coach', 'admin'],
     types: ['fixture_scheduled', 'fixture_rescheduled', 'fixture_postponed', 'fixture_cancelled'],
   },
+  // Anything the coach changes about the team or a player's place on it.
   teamMembership: {
     column: 'team_membership',
-    types: ['join_approved', 'join_declined', 'squad_added', 'squad_removed'],
+    types: ['join_approved', 'join_declined', 'squad_added', 'squad_removed', 'team_updated', 'player_updated'],
   },
-  lineupSelection: { column: 'lineup_selection', types: ['lineup_selected'] },
+  lineupSelection: { column: 'lineup_selection', types: ['lineup_selected', 'lineup_removed'] },
   // For learners following a match: it kicked off, a goal was confirmed, or a confirmed goal was removed.
   liveMatches: { column: 'live_matches', types: ['match_started', 'goal_scored', 'goal_removed'] },
   // For coaches: another school invites their team to a match, or answers their invitation.
@@ -177,6 +178,62 @@ const membership = safely(async (type, teamId, userId) => {
   return insert(type, { ...MEMBERSHIP[type](team), data: { teamId: team.id } }, [userId]);
 });
 
+// The team's active players.
+const TEAM_PLAYERS = "SELECT user_id FROM team_members WHERE team_id = $1 AND status = 'active'";
+
+// before, after: the team as mapFullTeam returns it. Tells every player what the coach changed;
+// nothing is sent when nothing they would see changed.
+function teamChanges(before, after) {
+  const changed = (a, b) => (a ?? null) !== (b ?? null);
+  const list = [];
+  if (changed(before.name, after.name)) list.push(`New name: ${after.name}`);
+  if (changed(before.sport && before.sport.id, after.sport && after.sport.id)) {
+    list.push(after.sport ? `Sport: ${after.sport.name}` : 'Sport removed');
+  }
+  if (changed(before.school && before.school.id, after.school && after.school.id)) {
+    list.push(after.school ? `School: ${after.school.name}` : 'School removed');
+  }
+  if (changed(before.level, after.level)) list.push(after.level ? `Level: ${levelLabel(after.level)}` : 'Level removed');
+  if (changed(before.genderCategory, after.genderCategory)) {
+    list.push(after.genderCategory ? `Category: ${after.genderCategory === 'girls' ? 'Girls' : after.genderCategory === 'boys' ? 'Boys' : 'Mixed'}` : 'Category removed');
+  }
+  if (changed(before.location, after.location)) list.push(after.location ? `Home ground: ${after.location}` : 'Home ground removed');
+  if (changed(before.description, after.description)) list.push('New team description');
+  if (changed(before.foundedYear, after.foundedYear)) list.push(after.foundedYear ? `Founded ${after.foundedYear}` : 'Founding year removed');
+  if (changed(before.logoUrl, after.logoUrl)) list.push(after.logoUrl ? 'New team logo' : 'Team logo removed');
+  return list;
+}
+
+const teamUpdated = safely(async (before, after, actorId) => {
+  const changes = teamChanges(before, after);
+  if (!changes.length) return 0;
+  return insert('team_updated', {
+    title: `Team updated: ${after.name}`,
+    body: changes.join(' · '),
+    data: { teamId: after.id },
+  }, TEAM_PLAYERS, [after.id], actorId);
+});
+
+// before, after: the player's { jerseyNumber, position } on the team.
+const playerUpdated = safely(async (teamId, userId, before, after) => {
+  const changes = [];
+  if ((before.jerseyNumber ?? null) !== (after.jerseyNumber ?? null)) {
+    changes.push(after.jerseyNumber !== null && after.jerseyNumber !== undefined
+      ? `Your jersey number is now ${after.jerseyNumber}` : 'Your jersey number was removed');
+  }
+  if ((before.position || null) !== (after.position || null)) {
+    changes.push(after.position ? `Your position is now ${after.position}` : 'Your position was removed');
+  }
+  if (!changes.length) return 0;
+  const { rows: [team] } = await pool.query('SELECT id, name FROM teams WHERE id = $1', [teamId]);
+  if (!team) return 0;
+  return insert('player_updated', {
+    title: `${team.name}: your details changed`,
+    body: changes.join(' · '),
+    data: { teamId: team.id },
+  }, [Number(userId)]);
+});
+
 // ------------------------------------------------------------------ lineups
 
 // players: [{ userId, role: 'starter'|'bench' }]. previous: the same for the lineup it replaced, so a
@@ -196,7 +253,28 @@ const lineupSelected = safely(async (fixtureId, teamId, players, previous = []) 
       data: { ...fixtureData(f), teamId: team.id, role },
     }, ids);
   }
+  // Named before, left out now.
+  const now = new Set(players.map((p) => p.userId));
+  const dropped = previous.map((p) => p.userId).filter((id) => !now.has(id));
+  sent += await removedFromLineup(f, team, dropped);
   return sent;
+});
+
+async function removedFromLineup(f, team, userIds, withdrawn = false) {
+  if (!userIds.length) return 0;
+  return insert('lineup_removed', {
+    title: `${withdrawn ? 'Lineup withdrawn' : 'Not in the lineup'}: ${matchup(f)}`,
+    body: [team.name, withdrawn ? 'The coach withdrew the lineup' : null, when(f.matchDate)].filter(Boolean).join(' · '),
+    data: { ...fixtureData(f), teamId: team.id },
+  }, userIds);
+}
+
+// The coach withdrew the whole lineup: tell everyone who was named in it.
+const lineupWithdrawn = safely(async (fixtureId, teamId, userIds) => {
+  const f = await loadFixture(fixtureId);
+  if (!f) return 0;
+  const team = f.homeTeam.id === Number(teamId) ? f.homeTeam : f.awayTeam;
+  return removedFromLineup(f, team, userIds, true);
 });
 
 // ------------------------------------------------------------------ match invitations (for coaches)
@@ -292,5 +370,5 @@ const goalRemoved = safely(async (goalObject, fixtureId, actorId) => {
 
 module.exports = {
   CATEGORIES, CATEGORY_OF, fixtureScheduled, fixtureChanged, matchResult, membership, lineupSelected, matchInvitation, goal,
-  matchStarted, goalScored, goalRemoved,
+  matchStarted, goalScored, goalRemoved, teamUpdated, playerUpdated, lineupWithdrawn,
 };

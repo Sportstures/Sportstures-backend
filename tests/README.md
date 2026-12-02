@@ -32,6 +32,8 @@ the verification codes directly.
 | `coach-fixture-management.test.js` | Either coach edits, postpones and cancels a fixture; the other coach is told; each sets their own lineup |
 | `live-match-notifications.test.js` | Learners hear about kick-off, goals once they count, and goals ruled out; not pending or disputed ones |
 | `live-scoring.test.js` | Starting a match, adding goals, the other coach confirming or disputing, full time, permissions |
+| `my-school-feed.test.js` | A learner's feed always has their own school's matches, whatever favourites they picked |
+| `team-change-notifications.test.js` | Players hear about team edits, their jersey number or position, and being left out of a lineup or it being withdrawn |
 | `push-notifications.test.js` | Registering phones and browsers, pushing each notification to them, settings, shared phones, dead tokens |
 | `match-invitations.test.js` | Inviting another school's team to a match: accept creates the fixture, decline, withdraw, expiry, permissions, notifications |
 | `coach-dashboard.test.js` | The coach home summary: squad, record, next match, action items |

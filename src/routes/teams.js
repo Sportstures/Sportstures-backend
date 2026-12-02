@@ -11,6 +11,8 @@ const storage = require('../utils/storage');
 const { imageType } = require('../utils/images');
 const { receivePhoto } = require('../middleware/photoUpload');
 
+const notify = require('../utils/notifications');
+
 const router = express.Router();
 
 async function loadTeam(id) {
@@ -195,7 +197,9 @@ router.patch(
         params.push(req.params.id);
         await pool.query(`UPDATE teams SET ${sets.join(', ')} WHERE id = $${params.length}`, params);
       }
-      res.json({ team: mapFullTeam(await loadTeam(req.params.id)) });
+      const after = mapFullTeam(await loadTeam(req.params.id));
+      await notify.teamUpdated(mapFullTeam(team), after, req.user.id);
+      res.json({ team: after });
     } catch (err) {
       next(err);
     }
@@ -231,7 +235,9 @@ router.put('/:id/logo', authenticate, requireRole('coach', 'admin'), [idParam], 
       'UPDATE teams SET logo_url = $1, logo_public_id = $2, updated_at = CURRENT_TIMESTAMP WHERE id = $3',
       [uploaded.url, uploaded.publicId, team.t_id]
     );
-    res.json({ logoUrl: uploaded.url, team: mapFullTeam(await loadTeam(team.t_id)) });
+    const after = mapFullTeam(await loadTeam(team.t_id));
+    await notify.teamUpdated(mapFullTeam(team), after, req.user.id);
+    res.json({ logoUrl: uploaded.url, team: after });
   } catch (err) {
     next(err);
   }
@@ -255,7 +261,9 @@ router.delete('/:id/logo', authenticate, requireRole('coach', 'admin'), [idParam
       }
     }
     await pool.query('UPDATE teams SET logo_url = NULL, logo_public_id = NULL, updated_at = CURRENT_TIMESTAMP WHERE id = $1', [team.t_id]);
-    res.json({ logoUrl: null, team: mapFullTeam(await loadTeam(team.t_id)) });
+    const after = mapFullTeam(await loadTeam(team.t_id));
+    await notify.teamUpdated(mapFullTeam(team), after, req.user.id);
+    res.json({ logoUrl: null, team: after });
   } catch (err) {
     next(err);
   }

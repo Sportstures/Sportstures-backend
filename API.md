@@ -686,7 +686,7 @@ would fall before the start date.
 | `teamId` | Fixtures where the team is home or away |
 | `schoolId` | Fixtures where any team of the school is home or away |
 | `mine=true` | Fixtures for teams I coach (empty for learners for now) |
-| `favorites=true` | My feed: matches of one of my favourite teams or of any team of a school I follow, or in one of my favourite sports. With nothing picked or followed, every match (the screen's "With none picked, your feed shows every sport") |
+| `favorites=true` | My feed: matches of my own school (a learner's school) or a team I play for, one of my favourite teams or any team of a school I follow, or in one of my favourite sports. My own school and teams are always included. With no favourites picked or followed, every match (the screen's "With none picked, your feed shows every sport") |
 | `sportId`, `competitionId`, `status` | Exact filters |
 | `from`, `to` | ISO date-times that bound `matchDate` |
 | `order=asc` or `order=desc` | Overrides the default order |
@@ -929,7 +929,7 @@ count or rank anything itself. Days, `today` and the period tabs use **South Afr
 | `from`, `to` | `YYYY-MM-DD`, both included (the filter sheet's date range) |
 | `limit` | Days per page, default 3, max 31 (the screen shows 3 days, then "Load more results") |
 | `offset` | Days to skip: send `offset + limit` for the next page |
-| `favorites=true` | Only my feed: results of my favourite teams and followed schools, and in my favourite sports (same rule as `GET /api/fixtures?favorites=true`). Needs a login, else `401` |
+| `favorites=true` | Only my feed: results of my own school and teams, my favourite teams and followed schools, and in my favourite sports (same rule as `GET /api/fixtures?favorites=true`). Needs a login, else `401` |
 
 Only finished matches with a score are results. Response:
 
@@ -1271,7 +1271,10 @@ postponed or cancelled one). Nobody is notified of something they did themselves
 | `join_declined` | `teamMembership` | The coach declines their join request | That learner |
 | `squad_added` | `teamMembership` | The coach adds them to a team | That learner |
 | `squad_removed` | `teamMembership` | The coach removes them from a team | That learner |
+| `team_updated` | `teamMembership` | The coach edits the team: name, sport, school, level, category, home ground, description, founding year, or logo. `body` lists what changed; nothing is sent when nothing changed | The team's active players |
+| `player_updated` | `teamMembership` | The coach changes their jersey number or position | That learner |
 | `lineup_selected` | `lineupSelection` | Named as a starter or on the bench (`data.role`). A resubmitted lineup only tells players who are new to it or moved between starting and the bench | That learner |
+| `lineup_removed` | `lineupSelection` | Left out of a resubmitted lineup, or the coach withdrew the whole lineup (title "Not in the lineup" or "Lineup withdrawn") | The learners who were named in it |
 | `match_started` | `liveMatches` | A coach starts the match (title "Kick-off: A v B") | The match's audience |
 | `goal_scored` | `liveMatches` | A goal starts counting: the other coach confirms it, or an admin adds it. Title has the new score, e.g. "Goal Jeppe Football: Jeppe Football 1 - 0 Greenwood Football"; body has the minute and scorer. Pending and disputed goals are never sent, and goals confirmed automatically at full time aren't either (the result covers them) | The match's audience |
 | `goal_removed` | `liveMatches` | A goal that had counted is deleted ("Goal ruled out"); body has the new score | The match's audience |
