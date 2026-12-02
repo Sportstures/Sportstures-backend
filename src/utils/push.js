@@ -128,22 +128,27 @@ function pushNotifications(notifications) {
     console.error('Push failed:', err.message);
     return 0;
   });
-  if (testSender) pending.push(job);
+  // Tracked until done, so a script (npm run reminders) can wait for its pushes before exiting.
+  pending.push(job);
+  job.finally(() => {
+    const i = pending.indexOf(job);
+    if (i >= 0) pending.splice(i, 1);
+  });
   return job;
 }
 
-// ------------------------------------------------------------------ for tests
-
 const pending = [];
+
+// ------------------------------------------------------------------ for tests
 
 // Replaces Firebase with fn(messages) -> { responses }, or null to go back. Tests only.
 function setTestSender(fn) {
   testSender = fn;
 }
 
-// Waits for every push started since the last call. Tests only.
+// Waits for every push still on its way (tests, and scripts before they exit).
 async function settled() {
-  while (pending.length) await Promise.all(pending.splice(0));
+  while (pending.length) await Promise.all([...pending]);
 }
 
 module.exports = { pushNotifications, ANDROID_CHANNEL, setTestSender, settled };

@@ -1,0 +1,34 @@
+# Sends coaches their reminders (lineups to submit, results to record, reports to file) every 30
+# minutes by calling the server's protected endpoint. This also wakes a sleeping free Render service.
+#
+# Setup, once:
+#   1. Render -> the backend service -> Environment: add REMINDERS_SECRET (a long random value).
+#   2. GitHub -> this repository -> Settings -> Secrets and variables -> Actions:
+#      add the secret REMINDERS_SECRET with the same value.
+#   3. Optional: the variable API_BASE_URL if the server isn't at the default address below.
+# GitHub may run scheduled workflows a few minutes late, and pauses them after 60 days without commits.
+name: Coach reminders
+
+on:
+  schedule:
+    - cron: '*/30 * * * *'
+  workflow_dispatch: {}
+
+jobs:
+  send:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Send due reminders
+        env:
+          API_BASE_URL: ${{ vars.API_BASE_URL || 'https://sportstures-backend.onrender.com' }}
+          REMINDERS_SECRET: ${{ secrets.REMINDERS_SECRET }}
+        run: |
+          if [ -z "$REMINDERS_SECRET" ]; then
+            echo "REMINDERS_SECRET isn't set in this repository's Actions secrets; skipping."
+            exit 0
+          fi
+          # A sleeping free server can take a minute to wake, hence the long timeout and a retry.
+          curl --fail-with-body --silent --show-error --max-time 120 --retry 2 --retry-delay 20 \
+            -X POST -H "Authorization: Bearer $REMINDERS_SECRET" \
+            "$API_BASE_URL/api/internal/reminders"
