@@ -21,6 +21,13 @@ const DEAD_TOKEN_CODES = new Set([
 // Android shows pushes in this channel; the app creates it with the same id.
 const ANDROID_CHANNEL = 'sportstures_alerts';
 
+// Where a web push opens when clicked: the website (WEBSITE_URL). FCM only accepts HTTPS links, so
+// none is set locally and the browser just focuses the site.
+function webLink() {
+  const url = (process.env.WEBSITE_URL || '').trim().replace(/\/+$/, '');
+  return url.startsWith('https://') ? url : null;
+}
+
 // FCM sends at most 500 messages per call.
 const BATCH = 500;
 
@@ -81,12 +88,21 @@ async function sendForNotifications(notifications) {
   const badge = Object.fromEntries(unread.map((r) => [r.user_id, r.n]));
   const byUser = new Map(notifications.map((n) => [n.userId, n]));
 
+  const link = webLink();
   const messages = devices.map((d) => {
     const n = byUser.get(d.user_id);
-    return {
-      fid: d.token,
+    const common = {
       notification: { title: n.title, ...(n.body ? { body: n.body } : {}) },
       data: stringData({ ...n.data, type: n.type, notificationId: n.id }),
+    };
+    // Browsers have an FCM registration token (getToken with the VAPID key), sent as `token`.
+    if (d.platform === 'web') {
+      return { token: d.token, ...common, webpush: link ? { fcmOptions: { link } } : {} };
+    }
+    // Phones are addressed by their Firebase Installation ID.
+    return {
+      fid: d.token,
+      ...common,
       android: { priority: 'high', notification: { channelId: ANDROID_CHANNEL } },
       apns: { payload: { aps: { sound: 'default', badge: badge[d.user_id] || 0 } } },
     };
@@ -99,7 +115,7 @@ async function sendForNotifications(notifications) {
     const result = await send(batch);
     result.responses.forEach((r, j) => {
       if (r.success) sent += 1;
-      else if (r.error && DEAD_TOKEN_CODES.has(r.error.code)) dead.push(batch[j].fid);
+      else if (r.error && DEAD_TOKEN_CODES.has(r.error.code)) dead.push(batch[j].fid || batch[j].token);
     });
   }
   if (dead.length) await pool.query('DELETE FROM push_devices WHERE token = ANY($1::text[])', [dead]);

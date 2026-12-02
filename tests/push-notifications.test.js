@@ -19,7 +19,8 @@ const mineTeam = async (coach) => (await t.api('GET', '/api/teams?mine=true', un
 const register = (who, token, platform = 'android') =>
   t.api('PUT', '/api/me/notifications/devices', { token, platform }, who.token);
 const messages = () => sent.flat();
-const to = (token) => messages().filter((m) => m.fid === token);
+const addr = (m) => m.fid || m.token;
+const to = (token) => messages().filter((m) => addr(m) === token);
 let day = 10;
 const schedule = async () => {
   day += 1;
@@ -37,7 +38,7 @@ before(async () => {
   push.setTestSender(async (batch) => {
     sent.push(batch);
     return {
-      responses: batch.map((m) => (deadTokens.has(m.fid)
+      responses: batch.map((m) => (deadTokens.has(addr(m))
         ? { success: false, error: { code: 'messaging/installation-id-not-registered' } }
         : { success: true })),
     };
@@ -96,7 +97,7 @@ test('a new notification is pushed to every phone of each person who gets it', a
   const inbox = await t.api('GET', '/api/me/notifications/unread-count', undefined, fan.token);
   assert.equal(to('fan-iphone')[0].apns.payload.aps.badge, inbox.body.unreadCount);
   // Nobody without a phone, or who caused it, gets a push.
-  assert.equal(messages().filter((x) => !x.fid.startsWith('fan-')).length, 0);
+  assert.equal(messages().filter((x) => !addr(x).startsWith('fan-')).length, 0);
 });
 
 test('a setting turned off stops the push as well as the inbox item', async () => {
@@ -139,6 +140,43 @@ test('signing out removes the phone; dead tokens are removed', async () => {
   await schedule();
   assert.equal(to('fan-android').length, 0); // ...and gone after.
   assert.equal(to('fan-iphone').length, 1);
+});
+
+test('a browser registers as web and gets a web push, with a link to the website', async () => {
+  const saved = process.env.WEBSITE_URL;
+  try {
+    process.env.WEBSITE_URL = 'https://sportstures.example/';
+    const ok = await register(noPhone, 'nia-browser', 'web');
+    assert.equal(ok.status, 200, JSON.stringify(ok.body));
+    assert.equal(ok.body.device.platform, 'web');
+    const fixture = await schedule();
+
+    const [m] = to('nia-browser');
+    assert.equal(m.token, 'nia-browser');
+    assert.equal(m.fid, undefined);
+    assert.match(m.notification.title, /^New match: /);
+    assert.equal(m.data.fixtureId, String(fixture.id));
+    assert.equal(m.webpush.fcmOptions.link, 'https://sportstures.example');
+    assert.equal(m.android, undefined);
+    assert.equal(m.apns, undefined);
+
+    // FCM only takes HTTPS links, so none is sent for a local http site.
+    sent = [];
+    process.env.WEBSITE_URL = 'http://localhost:3000';
+    await schedule();
+    assert.deepEqual(to('nia-browser')[0].webpush, {});
+
+    // A dead browser token is removed like a phone's.
+    sent = [];
+    deadTokens = new Set(['nia-browser']);
+    await schedule();
+    sent = [];
+    deadTokens = new Set();
+    await schedule();
+    assert.equal(to('nia-browser').length, 0);
+  } finally {
+    if (saved === undefined) delete process.env.WEBSITE_URL; else process.env.WEBSITE_URL = saved;
+  }
 });
 
 test('without Firebase set up, notifications still work and nothing is pushed', async () => {
