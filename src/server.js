@@ -49,6 +49,7 @@ app.use('/api/coach', require('./routes/coach'));
 app.use('/api/invitations', require('./routes/invitations'));
 app.use('/api/match-invitations', require('./routes/matchInvitations'));
 app.use('/api/internal', require('./routes/internal'));
+app.use('/api/assistant', require('./routes/assistant'));
 
 // Routes placeholder (to be implemented)
 // app.use('/api/users', require('./routes/users'));

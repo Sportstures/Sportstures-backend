@@ -38,6 +38,7 @@ the verification codes directly.
 | `team-change-notifications.test.js` | Players hear about team edits, their jersey number or position, and being left out of a lineup or it being withdrawn |
 | `push-notifications.test.js` | Registering phones and browsers, pushing each notification to them, settings, shared phones, dead tokens |
 | `match-invitations.test.js` | Inviting another school's team to a match: accept creates the fixture, decline, withdraw, expiry, permissions, notifications |
+| `assistant.test.js` | The Sportstures assistant chat: which question is which, answers from real fixtures, results, the log and the coach's to-dos, for coaches, team members and schoolmates |
 | `coach-dashboard.test.js` | The coach home summary: squad, record, next match, action items |
 | `migrations.test.js` | A fresh install works, migrations can be re-run, old users move to the roles table |
 
