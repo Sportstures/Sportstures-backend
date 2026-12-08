@@ -1621,6 +1621,64 @@ Render's cron with `npm run reminders`. Needs migration `023_coach_reminders.sql
 answers `{ "sent": 3 }`. Safe to call often. `503 NOT_CONFIGURED` when `REMINDERS_SECRET` isn't set, `401
 UNAUTHORIZED` for a wrong one.
 
+## Sportstures assistant (chat)
+
+The app's Sportstures AI chat. No AI model and no outside service: the server recognises a fixed set of questions
+by keywords (`src/utils/assistantIntents.js`) and answers them from the database, about the asker's own teams.
+Coaches: the teams they coach. Learners: the teams they play for, or their school's teams when they're not on one
+yet (the reply then says so). No migration needed.
+
+### POST /api/assistant/chat (logged in)
+
+```json
+{ "message": "When do we play next?" }
+```
+
+`message`: 1 to 500 characters. Answers `200`:
+
+```json
+{
+  "intent": "next",
+  "reply": "Your next match\n• Fri 12 Dec, 15:00 — Alpha High Alpha Boys vs Bravo High Bravo Boys (home · Schools League)\nThat's in 2 days.",
+  "actions": [
+    { "label": "Open match", "type": "match", "fixtureId": 140 },
+    { "label": "Submit lineup", "type": "lineup", "fixtureId": 140, "teamId": 3 }
+  ],
+  "suggestions": ["What's my next match?", "What needs my attention?", "..."]
+}
+```
+
+`actions` (0 to 4) are buttons to show under the reply; each opens a screen in the app:
+
+| `type` | Opens | Carries |
+|---|---|---|
+| `match` | the match page | `fixtureId` |
+| `lineup`, `result`, `report` | coaches: the lineup, result or report form for that match | `fixtureId`, `teamId` |
+| `squad` | coaches: the squad, where join requests are approved | `teamId` |
+| `team` | the team's profile | `teamId` |
+| `competition` | the league or cup, with its table | `competitionId` |
+| `find_schools` | Find Schools, to join a team | |
+| `profile` | the person's profile, to add their school | |
+
+`reply` is plain text in the chat's format: the first line is a heading, `•` lines are a list. Times are South
+African. `suggestions` are questions to offer as chips (different for coaches and learners).
+
+| `intent` | Asks about | Example |
+|---|---|---|
+| `next` | the next match | "When do we play next?" |
+| `fixtures` | matches today, tomorrow, this weekend or the next 7 days | "What's on this week?" |
+| `live` | matches being played now, with the score | "Anything live?" |
+| `results` | the last five results, won/lost/drew | "Latest results" |
+| `record` | played/won/drawn/lost, win rate and form per team | "How is our season going?" |
+| `standings` | position and points in each league or cup | "Where are we on the log?" |
+| `tasks` | coaches: the Home's "Needs attention" list (learners get their next match) | "What needs my attention?" |
+| `lineup`, `report`, `requests` | coaches: just that part of the list | "Lineups to submit" |
+| `squad` | coaches: players and waiting join requests | "How is the squad?" |
+| `myTeams` | the teams I'm on, and requests waiting for approval | "Which teams am I on?" |
+| `greeting`, `thanks`, `help`, `unknown` | small talk; `unknown` lists what it can answer | "Hello" |
+
+`400 VALIDATION_ERROR` for an empty or too long message, `401` without a login.
+
 ## Protecting a new route (for backend developers)
 
 ```js

@@ -4,25 +4,12 @@ const express = require('express');
 const pool = require('../../db/config');
 const { authenticate, requireRole } = require('../middleware/auth');
 const {
-  errorBody, FIXTURE_SELECT, FIXTURE_FROM, mapFixture, FULL_TEAM_SELECT, mapFullTeam,
+  errorBody, mapFixture, FULL_TEAM_SELECT, mapFullTeam,
 } = require('../utils/serializers');
 const { teamRecord } = require('../utils/standings');
+const { MATCH_WINDOW, fixtureRows: fixtures, actionItems } = require('../utils/coachTasks');
 
 const router = express.Router();
-
-// A match counts as "upcoming" until this long after kick-off, so a game in progress is still shown.
-const MATCH_WINDOW = "interval '4 hours'";
-const LINEUP_DUE_DAYS = 7;
-const REPORT_DUE_DAYS = 30;
-
-const fixtures = async (where, params, { order = 'ASC', limit = 50 } = {}) => {
-  const { rows } = await pool.query(
-    `SELECT ${FIXTURE_SELECT} ${FIXTURE_FROM} WHERE ${where}
-     ORDER BY f.match_date ${order}, f.id ${order} LIMIT ${limit}`,
-    params
-  );
-  return rows;
-};
 
 const involvesMyTeam = '(f.home_team_id = $1 OR f.away_team_id = $1)';
 
@@ -55,43 +42,7 @@ router.get('/dashboard', authenticate, requireRole('coach'), async (req, res, ne
     const recentRows = await fixtures(`${involvesMyTeam} AND f.status = 'finished'`, [teamId], { order: 'DESC', limit: 5 });
 
     // Things that need the coach to do something.
-    const items = [];
-
-    // 1. A lineup for each match in the next week that does not have one yet.
-    const needLineup = await fixtures(
-      `${involvesMyTeam} AND f.status = 'scheduled' AND f.match_date >= now()
-         AND f.match_date < now() + interval '${LINEUP_DUE_DAYS} days'
-         AND NOT EXISTS (SELECT 1 FROM fixture_lineups fl WHERE fl.fixture_id = f.id AND fl.team_id = $1)`,
-      [teamId]);
-    for (const r of needLineup) {
-      items.push({ type: 'submit_lineup', dueAt: r.match_date, fixture: mapFixture(r) });
-    }
-
-    // 2. Results to record: matches the coach's team hosts that should be over but have no result.
-    const needResult = await fixtures(
-      `f.home_team_id = $1 AND f.status IN ('scheduled', 'live') AND f.match_date < now() - ${MATCH_WINDOW}`,
-      [teamId]);
-    for (const r of needResult) {
-      items.push({ type: 'record_result', dueAt: r.match_date, fixture: mapFixture(r) });
-    }
-
-    // 3. Reports to file for recently finished matches.
-    const needReport = await fixtures(
-      `${involvesMyTeam} AND f.status = 'finished' AND f.match_date > now() - interval '${REPORT_DUE_DAYS} days'
-         AND NOT EXISTS (SELECT 1 FROM fixture_reports fr WHERE fr.fixture_id = f.id)`,
-      [teamId], { order: 'DESC' });
-    for (const r of needReport) {
-      items.push({ type: 'file_report', dueAt: r.match_date, fixture: mapFixture(r) });
-    }
-
-    // 4. Players waiting to be approved.
-    if (pending.rows[0].n > 0) {
-      items.push({ type: 'review_join_requests', dueAt: null, count: pending.rows[0].n });
-    }
-
-    // Most urgent first: results already overdue, then by date, then requests (no date).
-    const rank = { record_result: 0, submit_lineup: 1, file_report: 2, review_join_requests: 3 };
-    items.sort((a, b) => rank[a.type] - rank[b.type] || new Date(a.dueAt || 0) - new Date(b.dueAt || 0));
+    const items = await actionItems(teamId, pending.rows[0].n);
 
     const upcoming = upcomingRows.map(mapFixture);
     res.json({
