@@ -1,14 +1,16 @@
 // The Sportstures assistant chat, mounted at /api/assistant. No AI model and no outside service: it
-// recognises a fixed set of questions (utils/assistantIntents.js) and answers them from the database,
-// about the asker's own teams. Coaches: the teams they coach. Learners: the teams they play for, or their
-// school's teams when they're not on one yet.
+// recognises a fixed set of questions (utils/assistantIntents.js) and answers them from the database.
+// Signed in, about the asker's own teams. Coaches: the teams they coach. Learners: the teams they play
+// for, or their school's teams when they're not on one yet. Not signed in (the app's public landing
+// page): about everyone's public fixtures, results and leagues, with buttons to log in for the rest.
 //
 // Replies are plain text in the app's chat format: the first line is a heading, "•" lines are a list.
 const express = require('express');
 const { body } = require('express-validator');
 const pool = require('../../db/config');
 const validate = require('../middleware/validate');
-const { authenticate } = require('../middleware/auth');
+const { optionalAuthenticate } = require('../middleware/auth');
+const { assistantLimiter } = require('../middleware/rateLimits');
 const { FIXTURE_SELECT, FIXTURE_FROM, mapFixture, FULL_TEAM_SELECT, mapFullTeam } = require('../utils/serializers');
 const { teamRecord } = require('../utils/standings');
 const { MATCH_WINDOW, actionItems } = require('../utils/coachTasks');
@@ -26,6 +28,8 @@ const SUGGESTIONS = {
     'Where are we on the log?', 'How is our season going?', 'How is the squad?'],
   learner: ['When do we play next?', "What's on this week?", 'Latest results',
     'Where are we on the log?', 'How is our season going?', 'Which teams am I on?'],
+  public: ["What's on this week?", 'Any matches live?', 'Latest results', "Who's top of the log?",
+    'What can you do?'],
 };
 
 // ------------------------------------------------------------------ formatting
@@ -105,7 +109,8 @@ const upcoming = (ids, limit) => fixtures(
 
 // Buttons under a reply that open a screen in the app. Each is
 //   { label, type, fixtureId?, teamId?, competitionId? }
-// with type one of: match, lineup, result, report, squad, team, competition, find_schools, profile.
+// with type one of: match, lineup, result, report, squad, team, competition, find_schools, profile,
+// login, signup.
 const MAX_ACTIONS = 4;
 
 const shortName = (team) => (team && team.school && team.school.name) || (team && team.name) || 'TBC';
@@ -352,13 +357,126 @@ function smallTalk(intent, user) {
   }
 }
 
+// ------------------------------------------------------------------ not signed in
+
+const LOG_IN = { label: 'Log in', type: 'login' };
+const SIGN_UP = { label: 'Create account', type: 'signup' };
+
+// Fixtures for everyone (FIXTURE_SELECT rows, mapped), by kick-off.
+async function publicFixtures(where, { order = 'ASC', limit = MAX_ROWS } = {}) {
+  const { rows } = await pool.query(
+    `SELECT ${FIXTURE_SELECT} ${FIXTURE_FROM} WHERE ${where}
+      ORDER BY f.match_date ${order}, f.id ${order} LIMIT ${limit}`);
+  return rows.map(mapFixture);
+}
+
+const vs = (f) => `${teamName(f.homeTeam)} vs ${teamName(f.awayTeam)}`;
+const openMatch = (f) => ({ label: `${shortName(f.homeTeam)} v ${shortName(f.awayTeam)}`, type: 'match', fixtureId: f.id });
+
+const publicAnswers = {
+  async fixtures({ message }) {
+    const period = detectPeriod(message);
+    const today = dayOf(new Date());
+    const tomorrow = dayOf(new Date(Date.now() + 86400000));
+    const soon = (await publicFixtures(
+      `f.status IN ('scheduled', 'live') AND f.match_date >= now() - ${MATCH_WINDOW}
+         AND f.match_date < now() + interval '8 days'`, { limit: 40 }))
+      .filter((f) => {
+        const day = dayOf(f.matchDate);
+        if (period === 'today') return day === today;
+        if (period === 'tomorrow') return day === tomorrow;
+        if (period === 'weekend') return ['Sat', 'Sun'].includes(weekday.format(new Date(f.matchDate)));
+        return true;
+      }).slice(0, MAX_ROWS);
+    const label = { today: 'today', tomorrow: 'tomorrow', weekend: 'this weekend', week: 'in the next 7 days' }[period];
+    if (soon.length) {
+      return say([`Matches ${label}`, ...soon.map((f) => {
+        const where = [f.venue, f.competition && f.competition.name].filter(Boolean).join(' · ');
+        return `• ${when(f.matchDate)} — ${vs(f)}${where ? ` (${where})` : ''}${f.status === 'live' ? ' 🔴 LIVE' : ''}`;
+      })], soon.map(openMatch));
+    }
+    const [later] = await publicFixtures(`f.status = 'scheduled' AND f.match_date >= now()`, { limit: 1 });
+    return say([`No matches ${label}`,
+      later ? `The next one is:\n• ${when(later.matchDate)} — ${vs(later)}` : 'There are no fixtures scheduled yet.'],
+    later ? [openMatch(later)] : []);
+  },
+
+  async live() {
+    const now = await publicFixtures("f.status = 'live'");
+    if (!now.length) return say('Nothing live right now\nNo matches are being played at the moment.');
+    return say(['Live now 🔴', ...now.map((f) => {
+      const sc = f.score || { home: 0, away: 0 };
+      return `• ${teamName(f.homeTeam)} ${sc.home}–${sc.away} ${teamName(f.awayTeam)}`;
+    })], now.map(openMatch));
+  },
+
+  async results() {
+    const recent = await publicFixtures("f.status = 'finished' AND EXISTS (SELECT 1 FROM scores x WHERE x.fixture_id = f.id)",
+      { order: 'DESC' });
+    if (!recent.length) return say('No results yet\nNo matches have finished yet.');
+    return say(['Latest results', ...recent.map((f) => `• ${dayFormat.format(new Date(f.matchDate))} — `
+      + `${teamName(f.homeTeam)} ${f.score.home}–${f.score.away} ${teamName(f.awayTeam)}`)], recent.map(openMatch));
+  },
+
+  async standings() {
+    // The leagues with the most recent results.
+    const { rows: comps } = await pool.query(
+      `SELECT c.* FROM competitions c
+         JOIN fixtures f ON f.competition_id = c.id AND f.status = 'finished'
+        GROUP BY c.id ORDER BY max(f.match_date) DESC LIMIT 3`);
+    if (!comps.length) return say("No log yet\nNo league has any results yet.");
+    const lines = ['Top of the log'];
+    for (const comp of comps) {
+      const [first, second] = await competitionTable(comp);
+      if (!first) continue;
+      lines.push(`• ${comp.name}: ${teamName(first.team)} on ${plural(first.points, 'pt')}`
+        + (second ? `, then ${teamName(second.team)} on ${plural(second.points, 'pt')}` : ''));
+    }
+    return say(lines, comps.map((c) => ({ label: `Open ${c.name}`, type: 'competition', competitionId: c.id })));
+  },
+};
+publicAnswers.next = publicAnswers.fixtures;
+
+// Questions about "my team" need a login.
+const PERSONAL = {
+  record: 'your season record',
+  tasks: 'what needs your attention',
+  lineup: 'your lineups',
+  report: 'your match reports',
+  requests: 'your join requests',
+  squad: 'your squad',
+  myTeams: 'your teams',
+};
+
+const PUBLIC_TOPICS = 'upcoming fixtures, live matches, the latest results and who is top of the log';
+
+function publicAnswer(intent, message) {
+  if (publicAnswers[intent]) return publicAnswers[intent]({ message });
+  if (PERSONAL[intent]) {
+    return say(`Log in to see ${PERSONAL[intent]}\nI can answer about your own team once you're signed in. `
+      + `Until then, ask me about ${PUBLIC_TOPICS}.`, [LOG_IN, SIGN_UP]);
+  }
+  switch (intent) {
+    case 'greeting':
+      return say(`Hi! 👋\nI'm Sportstures AI. Ask me about ${PUBLIC_TOPICS}. Log in to ask about your own team.`);
+    case 'thanks': return say('Any time! 🙌\nAsk me whenever you need fixtures, results or the log.');
+    case 'help':
+      return say(`What I can help with\nI answer from real Sportstures data: ${PUBLIC_TOPICS}. `
+        + 'Log in and I can also tell you about your own team.', [LOG_IN, SIGN_UP]);
+    default:
+      return say(`I'm not sure about that one 🤔\nAsk me about ${PUBLIC_TOPICS}. Try one of the suggestions below.`);
+  }
+}
+
 // ------------------------------------------------------------------ route
 
 // POST /api/assistant/chat  { "message": "When do we play next?" }
 //   -> { intent, reply, actions, suggestions }  (actions: see the top of the actions section)
+// Login optional: without one, the answers are about public fixtures, results and leagues.
 router.post(
   '/chat',
-  authenticate,
+  assistantLimiter,
+  optionalAuthenticate,
   [body('message').isString().withMessage('message must be text').trim()
     .isLength({ min: 1, max: 500 }).withMessage('message must be 1 to 500 characters')],
   validate,
@@ -366,6 +484,12 @@ router.post(
     try {
       const user = req.user;
       const intent = detectIntent(req.body.message);
+      if (!user) {
+        const answer = await publicAnswer(intent, req.body.message);
+        return res.json({
+          intent, reply: answer.text, actions: answer.actions, suggestions: SUGGESTIONS.public,
+        });
+      }
       const suggestions = SUGGESTIONS[user.role === 'coach' ? 'coach' : 'learner'];
 
       let answer;
