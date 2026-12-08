@@ -1624,11 +1624,13 @@ UNAUTHORIZED` for a wrong one.
 ## Sportstures assistant (chat)
 
 The app's Sportstures AI chat. No AI model and no outside service: the server recognises a fixed set of questions
-by keywords (`src/utils/assistantIntents.js`) and answers them from the database, about the asker's own teams.
-Coaches: the teams they coach. Learners: the teams they play for, or their school's teams when they're not on one
-yet (the reply then says so). No migration needed.
+by keywords (`src/utils/assistantIntents.js`) and answers them from the database. Signed in, about the asker's own
+teams: coaches, the teams they coach; learners, the teams they play for, or their school's teams when they're not on
+one yet (the reply then says so). Not signed in (the app's public landing page), about everyone's fixtures, live
+matches, results and league leaders; questions about "my team" get Log in and Create account buttons. No migration
+needed.
 
-### POST /api/assistant/chat (logged in)
+### POST /api/assistant/chat (login optional)
 
 ```json
 { "message": "When do we play next?" }
@@ -1659,6 +1661,7 @@ yet (the reply then says so). No migration needed.
 | `competition` | the league or cup, with its table | `competitionId` |
 | `find_schools` | Find Schools, to join a team | |
 | `profile` | the person's profile, to add their school | |
+| `login`, `signup` | not signed in: the login or sign-up screen | |
 
 `reply` is plain text in the chat's format: the first line is a heading, `•` lines are a list. Times are South
 African. `suggestions` are questions to offer as chips (different for coaches and learners).
@@ -1677,7 +1680,12 @@ African. `suggestions` are questions to offer as chips (different for coaches an
 | `myTeams` | the teams I'm on, and requests waiting for approval | "Which teams am I on?" |
 | `greeting`, `thanks`, `help`, `unknown` | small talk; `unknown` lists what it can answer | "Hello" |
 
-`400 VALIDATION_ERROR` for an empty or too long message, `401` without a login.
+Not signed in, `next` and `fixtures` list everyone's upcoming matches, `standings` the leaders of the leagues with
+the latest results, and the "my team" intents (`record`, `tasks`, `lineup`, `report`, `requests`, `squad`,
+`myTeams`) ask the person to log in.
+
+`400 VALIDATION_ERROR` for an empty or too long message, `401` for an invalid or expired login (send none to ask as a
+visitor), `429 TOO_MANY_REQUESTS` after 150 messages from one IP in 15 minutes (`ASSISTANT_RATE_LIMIT_MAX`).
 
 ## Protecting a new route (for backend developers)
 

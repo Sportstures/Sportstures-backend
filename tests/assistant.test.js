@@ -61,8 +61,8 @@ test('questions are matched to what they ask about', () => {
   assert.equal(detectPeriod("what's on"), 'week');
 });
 
-test('the chat needs a login and a message', async () => {
-  assert.equal((await ask('hi')).status, 401);
+test('the chat needs a message, and a valid login when one is sent', async () => {
+  assert.equal((await t.api('POST', '/api/assistant/chat', { message: 'hi' }, 'not-a-token')).status, 401);
   const empty = await ask('   ', coachA);
   assert.equal(empty.status, 400);
   assert.equal((await ask('x'.repeat(501), coachA)).status, 400);
@@ -181,4 +181,37 @@ test("a learner not on a team gets their school's teams, and one with none is to
   const out = (await ask('When do we play next?', outsider)).body;
   assert.match(out.reply, /I don't know your teams yet/);
   assert.deepEqual(out.actions.map((a) => a.type), ['find_schools', 'profile']);
+});
+
+test('without a login, it answers from public fixtures, results and leagues', async () => {
+  const hi = await ask('Hello');
+  assert.equal(hi.status, 200);
+  assert.match(hi.body.reply, /Log in to ask about your own team/);
+  assert.ok(hi.body.suggestions.includes("Who's top of the log?"), 'visitors get public suggestions');
+
+  const week = (await ask("What's on this week?")).body;
+  assert.match(week.reply, /^Matches in the next 7 days\n• .*Alpha High Alpha Boys vs Bravo High Bravo Boys/);
+  assert.equal(week.actions[0].type, 'match');
+  assert.equal(week.actions[0].label, 'Alpha High v Bravo High');
+
+  const results = (await ask('Latest results')).body;
+  assert.match(results.reply, /Bravo High Bravo Boys 2–2 Alpha High Alpha Boys/);
+  assert.match(results.reply, /Alpha High Alpha Boys 3–1 Bravo High Bravo Boys/);
+
+  const log = (await ask("Who's top of the log?")).body;
+  assert.match(log.reply, /Schools League: Alpha High Alpha Boys on 4 pts, then Bravo High Bravo Boys on 1 pt/);
+  assert.equal(log.actions[0].type, 'competition');
+
+  assert.match((await ask('Any matches live?')).body.reply, /Nothing live right now/);
+});
+
+test('without a login, questions about "my team" offer log in and sign up', async () => {
+  for (const message of ['What needs my attention?', 'How is our season going?', 'Which teams am I on?']) {
+    const res = (await ask(message)).body;
+    assert.match(res.reply, /^Log in to see /, message);
+    assert.deepEqual(res.actions, [
+      { label: 'Log in', type: 'login' },
+      { label: 'Create account', type: 'signup' },
+    ]);
+  }
 });
