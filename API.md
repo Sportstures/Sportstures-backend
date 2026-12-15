@@ -19,6 +19,7 @@ The read-only match data is public so the website can show it to visitors:
 - `GET /api/competitions`, `GET /api/competitions/:id` and `GET /api/competitions/:id/standings`
 - `GET /api/teams`, `GET /api/teams/:id` and `GET /api/teams/:id/record`
 - `POST /api/support/messages` (login optional)
+- `POST /api/newsletter`
 
 Everything else needs a login: rosters, join requests, lineups, match reports, `/api/me/...`, and every write.
 `?mine=true` and `?favorites=true` on the fixture and team lists also need one (`401 NO_TOKEN` without it).
@@ -88,6 +89,14 @@ Response `200`:
 ```
 
 `GET /.well-known/security.txt` publishes the security address in the standard format.
+
+### POST /api/newsletter
+
+The website footer's newsletter box. No login. Body: `{ "email": "a@b.co.za", "source": "website" }` (`source` is optional).
+Answers `201 { subscribed: true, message }` for a new address and for one already on the list, so it cannot be used to
+find out who has signed up. Addresses are lower-cased and kept in `newsletter_subscribers` (migration 025); signing up
+again after unsubscribing clears `unsubscribed_at`. `400 VALIDATION_ERROR` for a bad address; `429` after 10 sign-ups
+per IP per hour (`NEWSLETTER_RATE_LIMIT_MAX`). Nothing is emailed yet.
 
 ### POST /api/support/messages
 
